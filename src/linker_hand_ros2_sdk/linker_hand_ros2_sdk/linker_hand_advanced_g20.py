@@ -40,6 +40,7 @@ class LinkerHandAdvancedG20(Node):
         hand_type,
         can,
         is_touch,
+        hand_joint=HAND_JOINT,
         speed=None,
         command_hz=60.0,
         state_hz=10.0,
@@ -47,7 +48,7 @@ class LinkerHandAdvancedG20(Node):
     ):
         super().__init__(name)       
         self.hand_type = hand_type
-        self.hand_joint = HAND_JOINT
+        self.hand_joint = str(hand_joint).upper()
         if is_touch == "true":
             self.is_touch = True
         else:
@@ -101,8 +102,8 @@ class LinkerHandAdvancedG20(Node):
         if self.modbus != "None":
             ColorMsg(msg=f"Modbus暂不支持", color="red")
             sys.exit(0)
-        if self.hand_joint.upper() != "G20":
-            ColorMsg(msg=f"Linker Hand hand_joint参数错误", color="red")
+        if self.hand_joint not in {"G20", "L20"}:
+            ColorMsg(msg=f"Linker Hand hand_joint参数错误: {self.hand_joint}", color="red")
             sys.exit(0)
 
     def _init_hand(self):
@@ -272,6 +273,7 @@ def main(args=None):
         parser.add_argument('--hand_type', required=True)
         parser.add_argument('--can',        required=True)
         parser.add_argument('--is_touch',   choices=['true','false'], required=True)
+        parser.add_argument('--hand_joint', choices=['G20', 'L20'], default=HAND_JOINT)
         parser.add_argument('--speed',      type=_speed_arg, default=DEFAULT_SPEED)
         parser.add_argument('--command_hz', type=float, default=60.0)
         parser.add_argument('--state_hz',   type=float, default=10.0)
@@ -279,10 +281,11 @@ def main(args=None):
 
         args, _ros_args = parser.parse_known_args()
         node = LinkerHandAdvancedG20(
-            name="linker_hand_advanced_g20",
+            name=f"linker_hand_advanced_{args.hand_joint.lower()}",
             hand_type=args.hand_type,
             can=args.can,
             is_touch=args.is_touch,
+            hand_joint=args.hand_joint,
             speed=args.speed,
             command_hz=args.command_hz,
             state_hz=args.state_hz,

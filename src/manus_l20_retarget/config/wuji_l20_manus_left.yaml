@@ -1,0 +1,27 @@
+# Wuji AdaptiveOptimizerAnalytical configuration for MANUS -> LinkerHand L20.
+# The ROS node injects the selected L20 URDF and link naming at runtime.
+optimizer:
+  type: "AdaptiveOptimizerAnalytical"
+
+retarget:
+  huber_delta: 2.0
+  huber_delta_dir: 0.5
+  norm_delta: 0.04
+  w_pos: 1.0
+  w_dir: 10.0
+  scaling: 1.0
+  project_tip_dir: false
+  w_full_hand: 1.0
+  segment_scaling:
+    thumb: [0.98, 1.0, 1.0]
+    index: [1.1, 0.989, 1.1]
+    middle: [1.10, 0.96, 0.96]
+    ring: [1.1, 0.97, 0.99]
+    pinky: [1.105, 1.15, 1.15]
+  mediapipe_rotation: {x: 0.0, y: 0.0, z: 15.0}
+  lp_alpha: 0.3
+  thumb_skip_pip: true
+  w_hyper: 0.2
+  soft_min: 0.0
+  w_couple: 0.1
+  couple_ratio: 0.7

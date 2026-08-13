@@ -23,6 +23,7 @@ setup(
     entry_points={
         "console_scripts": [
             "linker_hand_advanced_g20 = linker_hand_ros2_sdk.linker_hand_advanced_g20:main",
+            "linker_hand_advanced_l20 = linker_hand_ros2_sdk.linker_hand_advanced_g20:main",
         ],
     },
 )

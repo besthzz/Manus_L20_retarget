@@ -234,7 +234,50 @@ ros2 launch bringup manus_l20_linkerhand_g20.launch.py \
 - `/manus_glove_0`、`/manus_glove_1` 有数据。
 - LinkerHand driver 正常连接 `can0`、`can1`。
 
-## 7. 常用检查命令
+## 7. 使用 Wuji 自适应遥操算法
+
+默认的 `calibrated` 模式保留原有的 ergonomics 标定映射。要改用 Wuji 的
+`AdaptiveOptimizerAnalytical`，启动时设置 `retarget_mode:=wuji_adaptive`。该路径的数据流是：
+
+```text
+MANUS raw skeleton -> MediaPipe 21 landmarks -> Wuji optimizer -> L20 20-slot command
+```
+
+Wuji 算法源目录必须包含 `wuji_retargeting/`，并需要同一 Python 环境内可导入
+`pinocchio` 与 `nlopt`。右手启动示例：
+
+```bash
+cd /home/huangzizhe/Manus_L20_retarget
+source /opt/ros/humble/setup.bash
+source install/setup.bash
+
+ros2 launch bringup manus_l20_linkerhand_g20_right.launch.py \
+  start_manus:=true \
+  can:=can0 \
+  retarget_mode:=wuji_adaptive \
+  wuji_retargeting_root:=/path/to/wuji-retargeting-main \
+  wuji_l20_urdf_path:=/path/to/linkerhand_L20v10.1_right.urdf
+```
+
+本机的 ROS Pinocchio 使用系统 `NumPy 1.21.5`，而用户目录中另装了 `NumPy 2.2.6`。
+launch 已经为 retarget 节点固定 `PYTHONNOUSERSITE=1`，因此正常使用上述
+`ros2 launch` 命令即可，不要对系统 Python 执行 `pip install --user numpy` 或卸载现有 NumPy。
+若单独运行调试脚本，使用同样的环境变量：
+
+```bash
+PYTHONNOUSERSITE=1 /usr/bin/python3 your_debug_script.py
+```
+
+左手使用 `manus_l20_linkerhand_g20_left.launch.py`，同时传入左手 Wuji YAML
+`wuji_l20_config_path:=.../wuji_l20_manus_left.yaml` 和左手 URDF。若省略
+`wuji_l20_urdf_path`，节点会从当前 L20 MJCF 生成仅供 Pinocchio 使用的运动学 URDF；
+传入厂商 URDF 时，节点会生成一个同目录的兼容副本用于统一拇指 link 命名，原始文件不变。
+
+首次上真机前，先保持 L20 断电，确认 `/cb_right_hand_control_cmd` 或
+`/cb_left_hand_control_cmd` 上的 `position` 始终为 20 个 `0..255` 数值，并检查张手、握拳、
+捏合和拇指对掌的方向。
+
+## 8. 常用检查命令
 
 查看 MANUS 数据：
 
@@ -267,7 +310,7 @@ ros2 node list
 ros2 topic list | grep -E "manus|cb_"
 ```
 
-## 8. 常见问题
+## 9. 常见问题
 
 ### 找不到 GLFW/glfw3.h
 
@@ -321,7 +364,7 @@ lsusb
 
 如果设备名不是 `can0` / `can1`，按实际名称修改 `right_can` 和 `left_can`。
 
-## 9. 停止流程
+## 10. 停止流程
 
 1. 先松开手套动作，保持机械手在安全姿态。
 2. 在遥操作 launch 终端按 `Ctrl+C`。

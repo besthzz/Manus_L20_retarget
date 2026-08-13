@@ -18,7 +18,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 
 from .mapping import clamp_u8
-from .manus_landmarks import _palm_frame
+from .manus_landmarks import _palm_frame, manus_raw_nodes_to_mediapipe_landmarks
 from .retarget_pipeline import (
     L20_SLOT_NAMES,
     HandFeatures,
@@ -92,6 +92,7 @@ STANDARD_FIST_COMMAND = [
 ]
 THUMB_COMMAND_SLOTS = (0, 5, 10, 15)
 THUMB_IK_COMMAND_SLOTS = (5, 10)
+RETARGET_MODES = {"calibrated", "wuji_adaptive"}
 
 
 class ManusL20RetargetNode(Node):
@@ -103,12 +104,23 @@ class ManusL20RetargetNode(Node):
         default_thumb_ik_root = workspace / "src" / "l20_thumb_ik"
         default_config = default_thumb_ik_root / "configs" / "retargeting" / "right" / "linkerhand_l20_right.yaml"
         default_sdk_root = default_thumb_ik_root / "third_party" / "linkerhand-python-sdk"
+        default_wuji_root = Path(
+            os.environ.get("WUJI_RETARGETING_ROOT", workspace / "wuji" / "wuji-retargeting-main")
+        )
+        default_wuji_config = workspace / "src" / "manus_l20_retarget" / "config" / "wuji_l20_manus_right.yaml"
 
         self.declare_parameter("input_topic", "/manus_glove_0")
         self.declare_parameter("command_topic", "/cb_right_hand_control_cmd")
         self.declare_parameter("l20_thumb_ik_root", str(default_thumb_ik_root))
         self.declare_parameter("l20_thumb_ik_config_path", str(default_config))
         self.declare_parameter("linkerhand_sdk_root", str(default_sdk_root))
+        self.declare_parameter("retarget_mode", "calibrated")
+        self.declare_parameter("wuji_retargeting_root", str(default_wuji_root))
+        self.declare_parameter("wuji_l20_config_path", str(default_wuji_config))
+        self.declare_parameter("wuji_hand_side", "right")
+        self.declare_parameter("wuji_landmark_transform", "identity")
+        self.declare_parameter("wuji_l20_mjcf_path", "")
+        self.declare_parameter("wuji_l20_urdf_path", "")
         self.declare_parameter("hand_family", "L20")
         self.declare_parameter("publish_rate_hz", 30.0)
         self.declare_parameter("max_delta_per_cycle", 8)
@@ -150,6 +162,7 @@ class ManusL20RetargetNode(Node):
         self._last_msg_time: float | None = None
         self._last_command: list[int] | None = None
         self._last_thumb_ik_debug_time = 0.0
+        self._wuji_debug_logged = False
         self._thumb_segment_debug: dict[str, Any] | None = None
         self._estop = False
         self._l20_thumb_ik_config_path = Path(
@@ -157,6 +170,21 @@ class ManusL20RetargetNode(Node):
         ).expanduser().resolve()
         self._linkerhand_sdk_root = Path(str(self.get_parameter("linkerhand_sdk_root").value)).expanduser().resolve()
         self._hand_family = str(self.get_parameter("hand_family").value).upper()
+        self._retarget_mode = str(self.get_parameter("retarget_mode").value).strip().lower()
+        if self._retarget_mode not in RETARGET_MODES:
+            raise ValueError(f"retarget_mode must be one of {sorted(RETARGET_MODES)}, got {self._retarget_mode!r}")
+        self._wuji_retargeting_root = Path(
+            str(self.get_parameter("wuji_retargeting_root").value)
+        ).expanduser().resolve()
+        self._wuji_l20_config_path = Path(
+            str(self.get_parameter("wuji_l20_config_path").value)
+        ).expanduser().resolve()
+        self._wuji_hand_side = str(self.get_parameter("wuji_hand_side").value).strip().lower()
+        self._wuji_landmark_transform = str(
+            self.get_parameter("wuji_landmark_transform").value
+        ).strip() or "identity"
+        self._wuji_l20_mjcf_path = str(self.get_parameter("wuji_l20_mjcf_path").value).strip()
+        self._wuji_l20_urdf_path = str(self.get_parameter("wuji_l20_urdf_path").value).strip()
         self._max_delta = int(self.get_parameter("max_delta_per_cycle").value)
         self._alpha = float(self.get_parameter("lowpass_alpha").value)
         self._watchdog_timeout = float(self.get_parameter("watchdog_timeout_sec").value)
@@ -197,7 +225,7 @@ class ManusL20RetargetNode(Node):
         self._thumb_segment_frame_data = self._thumb_segment_frame_parameter(
             str(self.get_parameter("thumb_segment_frame_path").value),
         )
-        if self._thumb_segment_frame_data is None:
+        if self._retarget_mode == "calibrated" and self._thumb_segment_frame_data is None:
             raise RuntimeError("thumb_segment_frame_path must contain a valid two-pose thumb IK calibration")
         self._thumb_segment_frame_rotation: np.ndarray | None = None
         self._thumb_segment_scale = max(0.01, float(self.get_parameter("thumb_segment_scale").value))
@@ -235,13 +263,14 @@ class ManusL20RetargetNode(Node):
             0.0,
             min(1.0, float(self.get_parameter("thumb_segment_yaw_progress_gate_end").value)),
         )
-        self._apply_finger_yaw_calibration_path(str(self.get_parameter("finger_yaw_calibration_path").value))
-        self._apply_finger_flexion_ergonomics_calibration_path(
-            str(self.get_parameter("finger_flexion_ergonomics_calibration_path").value)
-        )
-        self._apply_thumb_flexion_ergonomics_mapping_path(
-            str(self.get_parameter("thumb_flexion_ergonomics_mapping_path").value)
-        )
+        if self._retarget_mode == "calibrated":
+            self._apply_finger_yaw_calibration_path(str(self.get_parameter("finger_yaw_calibration_path").value))
+            self._apply_finger_flexion_ergonomics_calibration_path(
+                str(self.get_parameter("finger_flexion_ergonomics_calibration_path").value)
+            )
+            self._apply_thumb_flexion_ergonomics_mapping_path(
+                str(self.get_parameter("thumb_flexion_ergonomics_mapping_path").value)
+            )
         self._root_gamma = max(0.05, float(self.get_parameter("root_gamma").value))
         self._tip_gamma = max(0.05, float(self.get_parameter("tip_gamma").value))
         if bool(self.get_parameter("start_from_open").value):
@@ -256,7 +285,12 @@ class ManusL20RetargetNode(Node):
         self._adapter = None
         self._thumb_local_ik = None
         self._thumb_segment_ik = None
-        self._load_l20_thumb_ik_model_for_thumb_ik()
+        self._l20_mjcf_path: Path | None = None
+        self._wuji_l20_retargeter = None
+        if self._retarget_mode == "wuji_adaptive":
+            self._load_wuji_l20_retargeter()
+        else:
+            self._load_l20_thumb_ik_model_for_thumb_ik()
         self._command_pub = self.create_publisher(JointState, self.get_parameter("command_topic").value, 10)
         self.create_subscription(ManusGlove, self.get_parameter("input_topic").value, self._on_glove, 1)
         self.create_subscription(Bool, "/l20/estop", self._on_estop, 1)
@@ -264,7 +298,8 @@ class ManusL20RetargetNode(Node):
         publish_rate_hz = float(self.get_parameter("publish_rate_hz").value)
         self.create_timer(1.0 / max(publish_rate_hz, 1.0), self._on_timer)
         self.get_logger().info(
-            "MANUS -> L20 retarget node started: flexion mapping, ergonomics yaw, and two-pose thumb IK enabled"
+            "MANUS -> L20 retarget node started: "
+            f"retarget_mode={self._retarget_mode}"
         )
 
     def _apply_flexion_command_calibration(self, command_data: Any) -> None:
@@ -502,6 +537,34 @@ class ManusL20RetargetNode(Node):
             f"family={self._hand_family}, sdk_root={self._linkerhand_sdk_root}"
         )
 
+    def _load_wuji_l20_retargeter(self) -> None:
+        """Load only the model metadata needed by the Wuji optimization path."""
+        self._prepare_l20_thumb_ik_imports()
+        from .wuji_l20_retarget import WujiL20Retargeter
+
+        if self._wuji_l20_mjcf_path:
+            self._l20_mjcf_path = Path(self._wuji_l20_mjcf_path).expanduser().resolve()
+            if not self._l20_mjcf_path.exists():
+                raise FileNotFoundError(f"Wuji L20 MJCF not found: {self._l20_mjcf_path}")
+        else:
+            from l20_ik_core.infrastructure.config_loader import load_retargeting_config
+            l20_config = load_retargeting_config(str(self._l20_thumb_ik_config_path))
+            self._l20_mjcf_path = Path(l20_config.hand.mjcf_path).expanduser().resolve()
+        self._wuji_l20_retargeter = WujiL20Retargeter(
+            config_path=str(self._wuji_l20_config_path),
+            hand_side=self._wuji_hand_side,
+            mjcf_path=str(self._l20_mjcf_path),
+            urdf_path=self._wuji_l20_urdf_path,
+            wuji_retargeting_root=str(self._wuji_retargeting_root),
+            linkerhand_sdk_root=str(self._linkerhand_sdk_root),
+            hand_family=self._hand_family,
+        )
+        self.get_logger().info(
+            "loaded Wuji adaptive retargeter "
+            f"urdf={self._wuji_l20_retargeter.urdf_path}, "
+            f"config={self._wuji_l20_config_path}"
+        )
+
     def _initialize_thumb_segment_ik(self, hand_model: Any) -> None:
         if self._adapter is None:
             raise RuntimeError("thumb segment IK requested before LinkerHand adapter initialization")
@@ -634,6 +697,26 @@ class ManusL20RetargetNode(Node):
         return self._thumb_segment_ik.current_segment_vector()
 
     def _command_from_manus(self, msg: ManusGlove) -> list[int]:
+        if self._retarget_mode == "wuji_adaptive":
+            if self._wuji_l20_retargeter is None:
+                raise RuntimeError("Wuji adaptive retargeter was not initialized")
+            keypoints = manus_raw_nodes_to_mediapipe_landmarks(
+                msg.raw_nodes,
+                transform=self._wuji_landmark_transform,
+            )
+            command = self._wuji_l20_retargeter.command_from_keypoints(keypoints)
+            self._l20_command_adapter.apply_reserved_slots(command)
+            if not self._wuji_debug_logged:
+                palm_width = float(np.linalg.norm(keypoints[5] - keypoints[17]))
+                self.get_logger().info(
+                    "Wuji input/output check: "
+                    f"hand={self._wuji_hand_side}, transform={self._wuji_landmark_transform}, "
+                    f"palm_width_m={palm_width:.4f}, "
+                    f"landmark_norms_m={[round(float(np.linalg.norm(keypoints[i] - keypoints[0])), 4) for i in (5, 8, 9, 12, 17, 20)]}, "
+                    f"command={command}"
+                )
+                self._wuji_debug_logged = True
+            return command
         features = extract_hand_features(
             msg,
             landmark_transform=str(self.get_parameter("landmark_transform").value),

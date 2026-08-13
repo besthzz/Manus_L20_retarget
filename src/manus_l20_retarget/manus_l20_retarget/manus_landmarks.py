@@ -44,6 +44,8 @@ class ManusHandSkeleton:
     raw_poses: dict[tuple[str, str], ManusRawPose]
 
 TRANSFORMS: dict[str, np.ndarray] = {
+    # Raw MANUS skeleton coordinates, used by the Wuji adaptive configuration.
+    "identity": np.eye(3, dtype=np.float64),
     # Right MANUS glove coordinates mapped into the canonical right-hand
     # retargeting space used by the L20 mapping and thumb IK code.
     "right_glove_to_right_retarget": np.array(

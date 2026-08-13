@@ -32,6 +32,9 @@ def _workspace_root() -> Path:
 _ROOT = _workspace_root()
 _SRC = _ROOT / "src"
 _THUMB_IK_ROOT = _SRC / "l20_thumb_ik"
+_WUJI_RETARGETING_ROOT = Path(
+    os.environ.get("WUJI_RETARGETING_ROOT", _ROOT / "wuji" / "wuji-retargeting-main")
+).expanduser()
 
 
 def _config_file(name: str) -> str:
@@ -68,6 +71,10 @@ def _manus_calibration_file(hand_type: str) -> str:
 
 def _thumb_segment_frame_default(hand_type: str):
     return _config_file(f"thumb_segment_frame_{hand_type}.yaml")
+
+
+def _wuji_l20_config_default(hand_type: str) -> str:
+    return _config_file(f"wuji_l20_manus_{hand_type}.yaml")
 
 
 def _hand_actions(
@@ -113,6 +120,13 @@ def _hand_actions(
     l20_thumb_ik_root,
     l20_thumb_ik_config_path,
     linkerhand_sdk_root,
+    retarget_mode="calibrated",
+    wuji_retargeting_root="",
+    wuji_l20_config_path="",
+    wuji_hand_side="right",
+    wuji_landmark_transform="identity",
+    wuji_l20_mjcf_path="",
+    wuji_l20_urdf_path="",
     enable_haptics,
     mock_tactile,
     haptic_glove_id,
@@ -133,6 +147,10 @@ def _hand_actions(
             executable="manus_l20_retarget_node",
             name=retarget_node_name,
             output="screen",
+            # ROS Humble's Pinocchio binary is built against NumPy 1.x. Keep
+            # user-installed NumPy 2.x from shadowing the system package only
+            # for the retarget node; the vendor driver process is unaffected.
+            additional_env={"PYTHONNOUSERSITE": "1"},
             parameters=[
                 {
                     "input_topic": input_topic,
@@ -140,6 +158,13 @@ def _hand_actions(
                     "l20_thumb_ik_root": l20_thumb_ik_root,
                     "l20_thumb_ik_config_path": l20_thumb_ik_config_path,
                     "linkerhand_sdk_root": linkerhand_sdk_root,
+                    "retarget_mode": retarget_mode,
+                    "wuji_retargeting_root": wuji_retargeting_root,
+                    "wuji_l20_config_path": wuji_l20_config_path,
+                    "wuji_hand_side": wuji_hand_side,
+                    "wuji_landmark_transform": wuji_landmark_transform,
+                    "wuji_l20_mjcf_path": wuji_l20_mjcf_path,
+                    "wuji_l20_urdf_path": wuji_l20_urdf_path,
                     "hand_family": "L20",
                     "publish_rate_hz": publish_rate_hz,
                     "max_delta_per_cycle": max_delta_per_cycle,
@@ -182,7 +207,7 @@ def _hand_actions(
                 {
                     "enabled": True,
                     "mock": mock_tactile,
-                    "hand_joint": "G20",
+                    "hand_joint": "L20",
                     "hand_type": hand_type,
                     "can_channel": can,
                     "poll_rate_hz": haptic_poll_rate_hz,
@@ -211,13 +236,15 @@ def _hand_actions(
                 "ros2",
                 "run",
                 "linker_hand_ros2_sdk",
-                "linker_hand_advanced_g20",
+                "linker_hand_advanced_l20",
                 "--hand_type",
                 hand_type,
                 "--can",
                 can,
                 "--is_touch",
                 is_touch,
+                "--hand_joint",
+                "L20",
                 "--speed",
                 driver_speed,
                 "--command_hz",
@@ -228,7 +255,7 @@ def _hand_actions(
                 driver_can_sleep_ms,
                 "--ros-args",
                 "-r",
-                f"__node:=linker_hand_advanced_g20_{hand_type}",
+                f"__node:=linker_hand_advanced_l20_{hand_type}",
             ],
             output="screen",
         ),
@@ -246,8 +273,8 @@ def generate_manus_l20_launch(
     logic_type = logic_hand_type or hand_type
     if logic_type not in {"left", "right"}:
         raise ValueError(f"logic_hand_type must be left or right, got {logic_type!r}")
-    # The left-hand runtime intentionally reuses the verified right-hand
-    # retargeting path and only switches the physical driver topic/hand ID.
+    # The physical hand side controls the driver topic/hand ID and the default
+    # Manus frame. Wuji mode can then use the matching left/right URDF.
     retarget_type = "right"
     landmark_transform_default = "left_glove_to_right_retarget" if logic_type == "left" else "right_glove_to_right_retarget"
 
@@ -255,7 +282,10 @@ def generate_manus_l20_launch(
         [
             DeclareLaunchArgument("can", default_value="can0"),
             DeclareLaunchArgument("is_touch", default_value="false"),
-            DeclareLaunchArgument("input_topic", default_value="/manus_glove_0"),
+            DeclareLaunchArgument(
+                "input_topic",
+                default_value=f"/manus_glove_{1 if hand_type == 'left' else 0}",
+            ),
             DeclareLaunchArgument("driver_speed", default_value="50,50,50,50,50"),
             DeclareLaunchArgument("driver_command_hz", default_value="200.0"),
             DeclareLaunchArgument("driver_state_hz", default_value="10.0"),
@@ -266,7 +296,10 @@ def generate_manus_l20_launch(
             DeclareLaunchArgument("right_manus_calibration_path", default_value=_manus_calibration_file("right")),
             DeclareLaunchArgument("enable_haptics", default_value="false"),
             DeclareLaunchArgument("mock_tactile", default_value="false"),
-            DeclareLaunchArgument("haptic_glove_id", default_value="0"),
+            DeclareLaunchArgument(
+                "haptic_glove_id",
+                default_value="1" if hand_type == "left" else "0",
+            ),
             DeclareLaunchArgument("haptic_force_topic", default_value=f"/manus_l20_haptics/{hand_type}/force"),
             DeclareLaunchArgument("haptic_vib_topic", default_value=""),
             DeclareLaunchArgument("haptic_poll_rate_hz", default_value="30.0"),
@@ -275,6 +308,29 @@ def generate_manus_l20_launch(
             DeclareLaunchArgument("publish_rate_hz", default_value="120.0"),
             DeclareLaunchArgument("max_delta_per_cycle", default_value="255"),
             DeclareLaunchArgument("lowpass_alpha", default_value="1.0"),
+            DeclareLaunchArgument("retarget_mode", default_value="calibrated"),
+            DeclareLaunchArgument(
+                "wuji_retargeting_root",
+                default_value=str(_WUJI_RETARGETING_ROOT),
+            ),
+            DeclareLaunchArgument(
+                "wuji_l20_config_path",
+                default_value=_wuji_l20_config_default(logic_type),
+            ),
+            DeclareLaunchArgument("wuji_hand_side", default_value=logic_type),
+            DeclareLaunchArgument(
+                "wuji_landmark_transform",
+                default_value=(
+                    "left_glove_to_right_retarget"
+                    if logic_type == "left"
+                    else "right_glove_to_right_retarget"
+                ),
+            ),
+            DeclareLaunchArgument(
+                "wuji_l20_mjcf_path",
+                default_value=str(_THUMB_IK_ROOT / "assets" / "mjcf" / f"linkerhand_l20_{logic_type}" / "model.xml"),
+            ),
+            DeclareLaunchArgument("wuji_l20_urdf_path", default_value=""),
             DeclareLaunchArgument("landmark_transform", default_value=landmark_transform_default),
             DeclareLaunchArgument("root_gamma", default_value="0.2"),
             DeclareLaunchArgument("tip_gamma", default_value="1.0"),
@@ -376,6 +432,13 @@ def generate_manus_l20_launch(
                 l20_thumb_ik_root=LaunchConfiguration("l20_thumb_ik_root"),
                 l20_thumb_ik_config_path=LaunchConfiguration("l20_thumb_ik_config_path"),
                 linkerhand_sdk_root=LaunchConfiguration("linkerhand_sdk_root"),
+                retarget_mode=LaunchConfiguration("retarget_mode"),
+                wuji_retargeting_root=LaunchConfiguration("wuji_retargeting_root"),
+                wuji_l20_config_path=LaunchConfiguration("wuji_l20_config_path"),
+                wuji_hand_side=LaunchConfiguration("wuji_hand_side"),
+                wuji_landmark_transform=LaunchConfiguration("wuji_landmark_transform"),
+                wuji_l20_mjcf_path=LaunchConfiguration("wuji_l20_mjcf_path"),
+                wuji_l20_urdf_path=LaunchConfiguration("wuji_l20_urdf_path"),
                 enable_haptics=LaunchConfiguration("enable_haptics"),
                 mock_tactile=LaunchConfiguration("mock_tactile"),
                 haptic_glove_id=LaunchConfiguration("haptic_glove_id"),
@@ -432,6 +495,15 @@ def generate_manus_l20_bimanual_launch() -> LaunchDescription:
         DeclareLaunchArgument("publish_rate_hz", default_value="120.0"),
         DeclareLaunchArgument("max_delta_per_cycle", default_value="255"),
         DeclareLaunchArgument("lowpass_alpha", default_value="1.0"),
+        DeclareLaunchArgument("retarget_mode", default_value="calibrated"),
+        DeclareLaunchArgument("wuji_retargeting_root", default_value=str(_WUJI_RETARGETING_ROOT)),
+        DeclareLaunchArgument("right_wuji_l20_config_path", default_value=_wuji_l20_config_default("right")),
+        DeclareLaunchArgument("left_wuji_l20_config_path", default_value=_wuji_l20_config_default("left")),
+        DeclareLaunchArgument("right_wuji_l20_mjcf_path", default_value=str(_THUMB_IK_ROOT / "assets" / "mjcf" / "linkerhand_l20_right" / "model.xml")),
+        DeclareLaunchArgument("left_wuji_l20_mjcf_path", default_value=str(_THUMB_IK_ROOT / "assets" / "mjcf" / "linkerhand_l20_left" / "model.xml")),
+        DeclareLaunchArgument("right_wuji_l20_urdf_path", default_value=""),
+        DeclareLaunchArgument("left_wuji_l20_urdf_path", default_value=""),
+        DeclareLaunchArgument("wuji_landmark_transform", default_value="identity"),
         DeclareLaunchArgument("right_landmark_transform", default_value="right_glove_to_right_retarget"),
         DeclareLaunchArgument("left_landmark_transform", default_value="left_glove_to_right_retarget"),
         DeclareLaunchArgument("root_gamma", default_value="0.2"),
@@ -551,6 +623,16 @@ def generate_manus_l20_bimanual_launch() -> LaunchDescription:
                 _THUMB_IK_ROOT / "configs" / "retargeting" / retarget_type / f"linkerhand_l20_{retarget_type}.yaml"
             ),
             linkerhand_sdk_root=LaunchConfiguration("linkerhand_sdk_root"),
+            retarget_mode=LaunchConfiguration("retarget_mode"),
+            wuji_retargeting_root=LaunchConfiguration("wuji_retargeting_root"),
+            wuji_l20_config_path=LaunchConfiguration(f"{hand_type}_wuji_l20_config_path"),
+            wuji_hand_side=hand_type,
+            # Use the same per-hand Manus frame for both retarget modes. A
+            # single global transform makes the left glove feed the wrong
+            # handedness in bimanual Wuji mode.
+            wuji_landmark_transform=LaunchConfiguration(transform_name),
+            wuji_l20_mjcf_path=LaunchConfiguration(f"{hand_type}_wuji_l20_mjcf_path"),
+            wuji_l20_urdf_path=LaunchConfiguration(f"{hand_type}_wuji_l20_urdf_path"),
             enable_haptics=LaunchConfiguration("enable_haptics"),
             mock_tactile=LaunchConfiguration("mock_tactile"),
             haptic_glove_id=LaunchConfiguration(haptic_glove_id_name),
