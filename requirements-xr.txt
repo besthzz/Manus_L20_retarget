@@ -1,0 +1,7 @@
+# Runtime dependencies for the Python 3.10 xr environment.
+numpy==2.2.6
+scipy==1.15.3
+mujoco==3.10.0
+pin==4.0.0
+nlopt==2.10.0
+PyYAML==6.0.3

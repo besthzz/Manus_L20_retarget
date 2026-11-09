@@ -1,0 +1,7 @@
+# Keep only the build backend declaration here. ROS 2 Humble's colcon parser
+# introspects setup.py with ast.literal_eval and cannot consume PEP 621 values
+# such as setuptools' SpecifierSet repr. Package metadata and dependencies are
+# intentionally defined in setup.py for ament_python compatibility.
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"

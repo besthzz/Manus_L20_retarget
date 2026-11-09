@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>manus_l20_controller</name>
+  <version>0.1.0</version>
+  <description>MANUS glove to LinkerHand L20 controller nodes.</description>
+  <maintainer email="13192968038@qq.com">hzz</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+
+  <depend>rclpy</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>manus_ros2_msgs</depend>
+  <depend>manus_l20_haptics_msgs</depend>
+
+  <!-- MANUS-L20 retargeting dependency -->
+  <exec_depend>manus_l20_retargeting</exec_depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

@@ -1,0 +1,142 @@
+# MANUS -> analytical retargeting -> LinkerHand L20 (left).
+#
+# Set L20_LEFT_URDF to the vendor L20 compatible URDF before launch, e.g.
+# export L20_LEFT_URDF=/absolute/path/linkerhand_L20v10.1_left.urdf
+# The <mimic> tags must remain in that file: they reduce L20 to its actual
+# independent qpos space and keep FK identical to real motion.
+optimizer:
+  type: AdaptiveOptimizerAnalytical
+  urdf_path: "${L20_LEFT_URDF}"
+  use_mimic_joints: true
+  link_naming:
+    prefix: ""
+    palm: hand_base_link
+    fingers: [thumb, index, middle, ring, pinky]
+    link1: ["thumb_metacarpals_base1", "{finger}_metacarpals", "{finger}_metacarpals", "{finger}_metacarpals", "{finger}_metacarpals"]
+    # Native-25 chain: MANUS MCP/PIP/IP/DIP/TIP targets these L20 links.
+    pip: ["thumb_middle", "{finger}_proximal", "{finger}_proximal", "{finger}_proximal", "{finger}_proximal"]
+    dip: ["thumb_distal", "{finger}_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle"]
+    tip: "{finger}_tip"
+  # Flex constraints follow the actual L20 coupled middle/distal links.
+  flex_link_naming:
+    pip: ["thumb_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle"]
+    dip: ["thumb_distal", "{finger}_distal", "{finger}_distal", "{finger}_distal", "{finger}_distal"]
+
+retarget:
+  # This is the single runtime MANUS/L20 contract:
+  # wrist, thumb CMC/MCP/IP/TIP, then four MCP/PIP/IP/DIP/TIP chains.
+  keypoint_layout: l20_native_25
+  huber_delta: 2.0
+  huber_delta_dir: 0.5
+  norm_delta: 0.04
+  w_pos: 1.0
+  w_dir: 2.0
+  w_full_hand: 1.0
+  # Keep active long-finger MCP->PIP direction aligned in 3D. This gives both
+  # MCP roll and pitch a direct orientation target; L20 limits remain active.
+  # The unified native-25 objective keeps this long-finger term separate from
+  # the calibrated thumb loss.
+  w_long_finger_root_direction: 0.2
+  # Weight for the additional Cartesian loss activated by a non-zero
+  # long_finger_target_offset_m. Zero offset leaves the current objective
+  # unchanged.
+  w_long_finger_target_offset: 1.0
+  # Keep each cyan native-25 landmark on its corresponding L20 joint frame.
+  # The metacarpal roots are anchored to neutral palm FK; constrain proximal,
+  # middle, distal, and tip points directly to their matching FK landmarks.
+  native_25_position_weights: [0.0, 1.0, 1.0, 1.0, 1.0]
+  # MCP->PIP, PIP->IP, IP->DIP (mimic), and DIP->TIP direction weights.
+  native_25_direction_weights: [0.0, 2.0, 4.0, 8.0]
+  # Align each MANUS fingertip frame with the corresponding L20 distal FK
+  # frame. The sim learns a fixed offset for each finger from its first ten
+  # frames, so begin with the left hand relaxed and still.
+  native_25_finger_frame_orientation_weights:
+    thumb: 0.10
+    index: 0.10
+    middle: 0.10
+    ring: 0.10
+    pinky: 0.10
+  native_25_finger_frame_auto_calibrate: true
+  native_25_finger_frame_calibration_samples: 10
+  native_25_terminal_frame_orientation_tolerance_rad: 0.20
+  full_hand_origin: mcp
+  # The runtime still has one canonical 25-point input skeleton. Keep the
+  # calibrated thumb in its own optimizer partition so full-hand convergence
+  # cannot move it to a different local branch.
+  ik_fingers: [thumb, index, middle, ring, pinky]
+  split_thumb_optimizer: true
+  # Keep the calibrated thumb on its stable full-hand IK branch. Set true only
+  # when intentionally testing the adaptive thumb pinch branch.
+  pinch_thumb_enabled: false
+  scaling: 1.0
+  w_couple: 0.0
+  w_hyper: 0.5
+  soft_min: 0.0
+  lp_alpha: 0.20
+  # Independent output smoothing: the thumb is intentionally more responsive
+  # than the four long fingers.
+  thumb_lp_alpha: 0.15
+  long_finger_lp_alpha: 0.10
+  segment_scaling:
+    thumb:  [1.0, 1.0, 1.0]
+    index:  [1.0, 1.0, 1.0]
+    middle: [1.0, 1.0, 1.0]
+    ring:   [1.0, 1.0, 1.0]
+    pinky:  [1.0, 1.0, 1.0]
+  pinch_thresholds:
+    index:  {d1: 2.0, d2: 4.0}
+    middle: {d1: 2.0, d2: 4.0}
+    ring:   {d1: 0.0, d2: 4.0}
+    pinky:  {d1: 0.0, d2: 4.0}
+  # One uniform MANUS-to-L20 scale about the wrist. It preserves every
+  # MANUS bone-length ratio and affects all non-wrist landmarks equally.
+  mediapipe_scale: 1.0
+  # Scale only the long-finger MCP spread in the L20 palm frame. Each long
+  # finger is translated as a rigid chain, so MCP/PIP/IP/TIP lengths stay fixed.
+  palm_width_scale: 1.0
+  # Fine tune adjacent long-finger MCP gaps after palm_width_scale.
+  # Values map to index-middle, middle-ring, ring-pinky; each whole finger
+  # chain is translated, so internal finger lengths stay fixed.
+  palm_gap_scale:
+    index_middle: 0.2
+    middle_ring: 0.2
+    ring_pinky: 0.25
+  # Additional in-plane rotation of the cyan L20 target, in degrees.
+  # Positive values rotate counter-clockwise in the current left-palm view.
+  palm_rotation_ccw_deg: 5.0
+  # Per-finger in-plane rotation around each MCP/CMC root, degrees.
+  # Order: thumb, index, middle, ring, pinky. Positive is counter-clockwise.
+  finger_rotation_deg:
+    thumb: 0.0
+    index: 0.0
+    middle: 0.0
+    ring: 0.0
+    pinky: 0.0
+  # Direct Cartesian bias for thumb MCP/IP/TIP targets, in meters, expressed
+  # in the transformed L20 frame. CMC stays anchored to the L20 base.
+  thumb_target_offset_m: [0.02, 0.0, -0.01]
+  # Keep the four cyan target chains on the physical L20 joint landmarks.
+  # Order is index, middle, ring, pinky.
+  long_finger_target_offset_m:
+    index:  [0.0, 0.0, 0.0]
+    middle: [0.0, 0.0, 0.0]
+    ring:   [0.0, 0.0, 0.0]
+    pinky:  [0.0, 0.0, 0.0]
+  # Global MANUS-to-L20 palm-frame alignment. In the left L20 frame, X is
+  # normal to the palm: +X rotates the cyan skeleton counterclockwise in the
+  # palm view, correcting the observed clockwise offset against L20 FK.
+  mediapipe_rotation: {x: 9.05, y: -15.0, z: 0.0}
+  # Optional per-finger tactile admittance controller. The launch argument
+  # enable_force_control must also be true to activate this block.
+  force_control:
+    enabled: false
+    target_force: {thumb: 20.0, index: 20.0, middle: 20.0, ring: 20.0, pinky: 20.0}
+    max_force: {thumb: 40.0, index: 40.0, middle: 40.0, ring: 40.0, pinky: 40.0}
+    force_deadband: 3.0
+    admittance_gain: 0.002
+    max_open_velocity: 0.10
+    max_close_velocity: 0.05
+    max_compliance_offset: {thumb: 0.10, index: 0.10, middle: 0.10, ring: 0.10, pinky: 0.10}
+    force_filter_alpha: 0.35
+    force_timeout_sec: 0.25
+    position_weight: 1.0

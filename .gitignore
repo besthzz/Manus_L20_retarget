@@ -1,41 +1,54 @@
+# ROS 2 and build output
 build/
 install/
 log/
-log.txt
+*.bag
+*.db3
 
-# MANUS SDK shared libraries are larger than GitHub's normal file limit.
-# Keep them locally under src/ManusSDK/lib/ or use Git LFS before tracking.
-src/ManusSDK/lib/*.so
-src/ManusSDK/sharpa-manus-sdk-main/
-src/sharpa-manus-sdk-main/
-src/Revo-Retargeting-main/
-src/manus-linkerhand-bridge-feat-init/
-src/manus_l20_retarget/third_party/
-src/manus_ros2/calibration/*.mcal
-src/manus_ros2/calibration/*.bak
-**/CalibrationGUI/CalibrationGUI.out
-**/CalibrationGUI/objects/
-**/.specstory/
-**/.cursorindexingignore
-**/third_party/imgui/.git/
-
-ROS2/build/
-ROS2/install/
-ROS2/log/
-ROS2/log.txt
-
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
-
+*.so
+.Python
+*.egg-info/
+dist/
+*.egg
 .pytest_cache/
 .ruff_cache/
-.mypy_cache/
+.coverage
+htmlcov/
 
+# Virtual environments and local tooling
+venv/
+env/
+ENV/
+.venv/
 .vscode/
 .idea/
-*.code-workspace
+*.swp
+*.swo
+*~
+.DS_Store
+imgui.ini
 
-*.bag/
-*.db3
-*.mcap
+# Per-operator MANUS calibration output
+src/input_devices/manus_input/manus_ros2/calibration/Calibration_left.mcal
+src/input_devices/manus_input/manus_ros2/calibration/Calibration_right.mcal
+
+# Local reference copies and vendor binaries
+temp/
+third_party/
+vendor/l20_sdk/
+src/l20_driver/
+src/l20_description/urdf/*.urdf
+src/l20_description/meshes/
+
+# Local scratch files
+*.tmp
+*.bak
+*.log
+log.txt
+
+# Local machine configuration
+.env

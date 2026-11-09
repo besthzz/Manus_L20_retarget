@@ -1,0 +1,16 @@
+manus_l20_haptic_feedback:
+  ros__parameters:
+    glove_id: 0
+    force_topic: "/manus_l20_haptics/force"
+    vib_topic: ""
+    normal_force_full_scale: 100.0
+    approach_full_scale: 200.0
+    # Direct contact response: positive force vibrates immediately and zero
+    # force stops the motor on the next tactile frame.
+    attack_alpha: 1.0
+    release_alpha: 1.0
+    contact_threshold: 0.0
+    contact_min_intensity: 0.10
+    use_approach: false
+    max_intensity: 1.0
+    invert_fingers: false

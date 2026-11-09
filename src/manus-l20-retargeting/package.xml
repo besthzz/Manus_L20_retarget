@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>manus_l20_retargeting</name>
+  <version>2026.8.3</version>
+  <description>Analytical MANUS-to-L20 retargeting and IK optimizer.</description>
+  <maintainer email="13192968038@qq.com">hzz</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_python</buildtool_depend>
+
+  <!-- These are runtime Python dependencies. Pinocchio/NLopt may come from
+       the configured dex-retarget conda environment rather than apt. -->
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
